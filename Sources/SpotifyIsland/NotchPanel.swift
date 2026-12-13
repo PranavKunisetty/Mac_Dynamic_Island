@@ -18,6 +18,10 @@ final class IslandState: ObservableObject {
     static let libraryHeight: CGFloat = 268
     static let windowWidth: CGFloat = 470
 
+    static let openAnimation = Animation.spring(response: 0.36, dampingFraction: 0.82)
+    /// Closing is quicker and doesn't bounce, so the island gets out of the way at once.
+    static let closeAnimation = Animation.spring(response: 0.22, dampingFraction: 1.0)
+
     func islandSize(hasTrack: Bool) -> CGSize {
         if expanded {
             let body = Self.bodyHeight + (showLibrary ? Self.libraryHeight : 0)
@@ -47,10 +51,9 @@ final class NotchPanelController {
     private let state: IslandState
     private var monitors: [Any] = []
     private var cancellables = Set<AnyCancellable>()
-    private var collapseWork: DispatchWorkItem?
     private var screenFrame: NSRect = .zero
 
-    private let spring = Animation.spring(response: 0.36, dampingFraction: 0.82)
+    private let spring = IslandState.openAnimation
 
     init(spotify: SpotifyController, api: SpotifyAPI, state: IslandState) {
         self.spotify = spotify
@@ -160,16 +163,10 @@ final class NotchPanelController {
         let rect = islandRect()
 
         if state.expanded {
+            // Close the moment the cursor leaves, except mid-drag (scrubbing past the edge).
             let dragging = NSEvent.pressedMouseButtons & 1 != 0
-            if dragging || rect.insetBy(dx: -8, dy: -8).contains(point) {
-                collapseWork?.cancel()
-                collapseWork = nil
-            } else if collapseWork == nil {
-                let work = DispatchWorkItem { [weak self] in
-                    MainActor.assumeIsolated { self?.collapse(animated: true) }
-                }
-                collapseWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            if !dragging && !rect.insetBy(dx: -2, dy: -2).contains(point) {
+                collapse(animated: true)
             }
         } else {
             // A slightly larger target than the visible island makes it easy to hit.
@@ -179,17 +176,14 @@ final class NotchPanelController {
     }
 
     private func expand() {
-        collapseWork?.cancel()
-        collapseWork = nil
         withAnimation(spring) { state.expanded = true }
         panel.ignoresMouseEvents = false
         spotify.refresh()   // pick up shuffle/repeat/volume changed inside Spotify itself
     }
 
     private func collapse(animated: Bool) {
-        collapseWork = nil
         if animated {
-            withAnimation(spring) {
+            withAnimation(IslandState.closeAnimation) {
                 state.expanded = false
                 state.showLibrary = false
             }

@@ -93,6 +93,11 @@ final class SpotifyController: ObservableObject {
     private var artworkTask: Task<Void, Never>?
     private var loadedArtworkURL: URL?
     private var lastManualSkip = Date.distantPast
+    /// Spotify brings its window forward when it gets `play track`. For a moment after we send
+    /// one, any Spotify activation is undone and focus goes back to where it was.
+    private var keepInBackgroundUntil = Date.distantPast
+    private var appBeforePlay: NSRunningApplication?
+    private var spotifyWasHidden = false
 
     private static let statusScript = """
     tell application id "com.spotify.client"
@@ -135,6 +140,13 @@ final class SpotifyController: ObservableObject {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             guard app?.bundleIdentifier == spotifyBundleID else { return }
             MainActor.assumeIsolated { self?.spotifyQuit() }
+        })
+        observers.append(workspace.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == spotifyBundleID else { return }
+            MainActor.assumeIsolated { self?.spotifyActivated() }
         })
     }
 
@@ -278,6 +290,7 @@ final class SpotifyController: ObservableObject {
     /// that next/previous continue through that playlist.
     func play(uri: String, context: String?) {
         lastManualSkip = Date()
+        keepSpotifyInBackground()
         let safeURI = uri.replacingOccurrences(of: "\"", with: "")
         if let context {
             let safeContext = context.replacingOccurrences(of: "\"", with: "")
@@ -290,6 +303,35 @@ final class SpotifyController: ObservableObject {
 
     func activateSpotify() {
         NSRunningApplication.runningApplications(withBundleIdentifier: spotifyBundleID).first?.activate()
+    }
+
+    // MARK: - Keep Spotify in the background
+
+    private func keepSpotifyInBackground() {
+        let front = NSWorkspace.shared.frontmostApplication
+        // If you're already in Spotify, it coming forward is fine.
+        guard front?.bundleIdentifier != spotifyBundleID else { return }
+        appBeforePlay = front
+        spotifyWasHidden = NSRunningApplication
+            .runningApplications(withBundleIdentifier: spotifyBundleID).first?.isHidden ?? false
+        keepInBackgroundUntil = Date().addingTimeInterval(2)
+    }
+
+    private func spotifyActivated() {
+        guard Date() < keepInBackgroundUntil,
+              let spotify = NSRunningApplication.runningApplications(withBundleIdentifier: spotifyBundleID).first
+        else { return }
+        keepInBackgroundUntil = .distantPast
+        if spotifyWasHidden {
+            // It was hidden before (Cmd-H): put it back exactly like that.
+            spotify.hide()
+        }
+        appBeforePlay?.activate()
+        // macOS may refuse to hand focus to another app from a background app. If Spotify is
+        // still in front a moment later, hide it so focus returns to the previous app anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if spotify.isActive { spotify.hide() }
+        }
     }
 
     private func refreshSoon() {

@@ -31,8 +31,8 @@ struct IslandRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
-        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: state.expanded)
-        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: state.showLibrary)
+        .animation(state.expanded ? IslandState.openAnimation : IslandState.closeAnimation, value: state.expanded)
+        .animation(IslandState.openAnimation, value: state.showLibrary)
         .animation(.easeInOut(duration: 0.25), value: spotify.track != nil)
     }
 }
