@@ -19,29 +19,41 @@ too: it draws a small black pill in the middle of the menu bar.
 You need Xcode or the Command Line Tools (`xcode-select --install`).
 
 ```bash
+mkdir -p ~/Developer && cd ~/Developer
+```
+
+```bash
 git clone https://github.com/PranavKunisetty/Mac_Dynamic_Island.git
 ```
 
 ```bash
-cd Mac_Dynamic_Island
-```
-
-```bash
-./scripts/build-app.sh --install
+cd Mac_Dynamic_Island && ./scripts/build-app.sh --install
 ```
 
 This builds `build/Spotify Island.app`, copies it to `~/Applications` and starts it.
 The first time you press a control, macOS asks **"Spotify Island wants to control Spotify"**: click **OK**.
 If you clicked "Don't Allow", turn it on in *System Settings › Privacy & Security › Automation*.
 
-Each push to GitHub also builds the app on a macOS runner (Actions tab → latest run → `SpotifyIsland` artifact).
-A downloaded build is not notarized, so run `xattr -dr com.apple.quarantine "Spotify Island.app"` before opening it,
-or just build it yourself with the script.
+## Updating
 
-> **Rebuilding:** ad-hoc signed apps get a new signature on each build, so macOS asks for the
-> Automation permission again. If that bothers you, sign with a stable identity:
-> `SIGN_IDENTITY="Apple Development: <your name>" ./scripts/build-app.sh --install`
-> (any free Apple ID in Xcode gives you one).
+Changes arrive as pull requests. Merge one on GitHub, then on your Mac:
+
+```bash
+cd ~/Developer/Mac_Dynamic_Island && git pull && ./scripts/build-app.sh --install
+```
+
+That pulls the change, rebuilds, replaces the installed app and restarts it.
+
+**Keep the "control Spotify" permission across updates.** macOS remembers that permission per
+code signature. The build script automatically signs with your **Apple Development** certificate
+if you have one, and then you approve it only once. To get a free one: Xcode › Settings › Accounts,
+add your Apple ID, then *Manage Certificates… › + › Apple Development*. Without it the app is
+signed ad-hoc and macOS asks again after each update. The script prints which one it used.
+The first signed build may ask to let `codesign` use the key: click **Always Allow**.
+
+Each push to GitHub also builds the app on a macOS runner (Actions tab › latest run › `SpotifyIsland` artifact).
+That download is not notarized, so run `xattr -dr com.apple.quarantine "Spotify Island.app"` before opening it,
+or just build it yourself with the script.
 
 ## Playlist browser (optional, one-time setup)
 
