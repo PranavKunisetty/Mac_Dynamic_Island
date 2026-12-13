@@ -301,6 +301,28 @@ final class SpotifyController: ObservableObject {
         refreshSoon()
     }
 
+    /// Plays from the playlist browser. Prefers the Web API, which leaves the Spotify window
+    /// alone; falls back to AppleScript (which Spotify answers by coming to the front).
+    func playFromLibrary(track: String?, context: String, using api: SpotifyAPI) {
+        lastManualSkip = Date()
+        Task {
+            if api.canControlPlayback {
+                do {
+                    try await api.play(trackURI: track, contextURI: context)
+                    refreshSoon()
+                    return
+                } catch {
+                    NSLog("Spotify Island: Web API play failed, using AppleScript: \(error)")
+                }
+            }
+            if let track {
+                play(uri: track, context: context)
+            } else {
+                play(uri: context, context: nil)
+            }
+        }
+    }
+
     func activateSpotify() {
         NSRunningApplication.runningApplications(withBundleIdentifier: spotifyBundleID).first?.activate()
     }

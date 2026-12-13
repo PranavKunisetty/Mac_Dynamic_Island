@@ -7,7 +7,9 @@ import Network
 enum SpotifyConfig {
     static let redirectPort: UInt16 = 8974
     static let redirectURI = "http://127.0.0.1:8974/callback"
-    static let scopes = "playlist-read-private playlist-read-collaborative"
+    static let playbackScope = "user-modify-playback-state"
+    static let scopes = "playlist-read-private playlist-read-collaborative user-read-playback-state "
+        + playbackScope
 }
 
 struct Playlist: Identifiable, Hashable, Sendable {
@@ -88,6 +90,8 @@ struct TokenSet: Codable {
     var accessToken: String
     var refreshToken: String
     var expiry: Date
+    /// Scopes Spotify granted. Missing in tokens saved by older versions of the app.
+    var scope: String?
 }
 
 /// Tokens live in a user-only (0600) file in Application Support. They only grant read
@@ -141,8 +145,15 @@ final class SpotifyAPI: ObservableObject {
     @Published private(set) var playlists: [Playlist] = []
     @Published private(set) var isLoadingPlaylists = false
 
+    /// True when the login allows starting playback through the Web API. Playing that way never
+    /// brings the Spotify window forward (AppleScript's `play track` does).
+    @Published private(set) var canControlPlayback = false
+
     private var token: TokenSet? {
-        didSet { isAuthorized = (token != nil) }
+        didSet {
+            isAuthorized = (token != nil)
+            canControlPlayback = token?.scope?.contains(SpotifyConfig.playbackScope) ?? false
+        }
     }
     private var playlistsLoadedAt: Date?
     private var trackCache: [String: [PlaylistTrack]] = [:]
@@ -153,6 +164,7 @@ final class SpotifyAPI: ObservableObject {
         clientID = UserDefaults.standard.string(forKey: "spotifyClientID") ?? ""
         token = TokenStore.load()
         isAuthorized = (token != nil)
+        canControlPlayback = token?.scope?.contains(SpotifyConfig.playbackScope) ?? false
     }
 
     // MARK: - Setup
@@ -295,22 +307,66 @@ final class SpotifyAPI: ObservableObject {
         }
     }
 
+    // MARK: - Playback
+
+    /// Starts `trackURI` inside `contextURI` (or the context alone) on this Mac's Spotify app,
+    /// through the Web API. Unlike AppleScript, this never brings the Spotify window forward.
+    func play(trackURI: String?, contextURI: String?) async throws {
+        guard canControlPlayback else { throw APIError.notConnected }
+        let deviceID = try await thisMacDeviceID()
+        var body: [String: Any] = [:]
+        if let contextURI {
+            body["context_uri"] = contextURI
+            if let trackURI { body["offset"] = ["uri": trackURI] }
+        } else if let trackURI {
+            body["uris"] = [trackURI]
+        }
+        var components = URLComponents(string: "https://api.spotify.com/v1/me/player/play")!
+        if let deviceID { components.queryItems = [URLQueryItem(name: "device_id", value: deviceID)] }
+        _ = try await send(components.url!, method: "PUT",
+                           body: try JSONSerialization.data(withJSONObject: body))
+    }
+
+    /// The Spotify Connect id of the desktop app on this Mac: the active device if there is one,
+    /// otherwise the computer whose name matches this Mac's.
+    private func thisMacDeviceID() async throws -> String? {
+        let json = try await getJSON(URL(string: "https://api.spotify.com/v1/me/player/devices")!)
+        let devices = (json["devices"] as? [[String: Any]]) ?? []
+        if let active = devices.first(where: { ($0["is_active"] as? Bool) == true }) {
+            return active["id"] as? String
+        }
+        let computers = devices.filter { ($0["type"] as? String)?.lowercased() == "computer" }
+        let macName = Host.current().localizedName ?? ""
+        let match = computers.first { ($0["name"] as? String) == macName } ?? computers.first
+        return match?["id"] as? String
+    }
+
     // MARK: - HTTP
 
-    private func getJSON(_ url: URL, retry: Bool = true) async throws -> [String: Any] {
+    private func getJSON(_ url: URL) async throws -> [String: Any] {
+        let data = try await send(url, method: "GET", body: nil)
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private func send(_ url: URL, method: String, body: Data?, retry: Bool = true) async throws -> Data {
         let access = try await accessToken()
         var request = URLRequest(url: url)
+        request.httpMethod = method
         request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 && retry {
             _ = try await refreshToken()
-            return try await getJSON(url, retry: false)
+            return try await send(url, method: method, body: body, retry: false)
         }
         guard (200..<300).contains(status) else {
             throw APIError.http(status, String(decoding: data, as: UTF8.self))
         }
-        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return data
     }
 
     private func accessToken() async throws -> String {
@@ -358,11 +414,13 @@ final class SpotifyAPI: ObservableObject {
             let access_token: String
             let expires_in: Double
             let refresh_token: String?
+            let scope: String?
         }
         let decoded = try JSONDecoder().decode(Response.self, from: data)
         return TokenSet(accessToken: decoded.access_token,
                         refreshToken: decoded.refresh_token ?? token?.refreshToken ?? "",
-                        expiry: Date().addingTimeInterval(decoded.expires_in - 60))
+                        expiry: Date().addingTimeInterval(decoded.expires_in - 60),
+                        scope: decoded.scope ?? token?.scope)
     }
 
     private func setToken(_ newToken: TokenSet?) {

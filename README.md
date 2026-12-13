@@ -66,7 +66,12 @@ Spotify Web API, which needs your own (free) developer app:
 4. Hover the island, click the playlist button (♫), click **Set Client ID…**, paste, then **Connect Spotify**.
    Your browser opens Spotify's login, and you can close the tab afterwards.
 
-No client secret is used (PKCE login). The token only has read access to your playlists and is
+Songs you pick in the browser are started through the Web API, so Spotify plays them without
+its window coming forward (or macOS switching to the desktop Spotify is on). If that ever fails,
+the island falls back to AppleScript and then sends focus back to the app you were in.
+If you connected before this existed, the browser shows a **Reconnect** button once.
+
+No client secret is used (PKCE login). The token can read your playlists and start playback, and is
 stored in `~/Library/Application Support/SpotifyIsland/token.json`, readable only by you.
 
 Spotify limits as of 2026 for this kind of personal app ("Development Mode"):
@@ -87,6 +92,7 @@ the **Play** button still works, but the song list is not available.
 | Equalizer animation | Core Animation layers with a capped frame rate | Rendered by the window server, not the app's CPU |
 | Progress bar | SwiftUI `TimelineView`, 2 updates/s, only while expanded and playing | |
 | Loop one song | Done in the app: just before the song ends it seeks back to 0 (plus a safety net for crossfade) | Spotify's AppleScript only exposes repeat on/off, not "repeat one"; the Web API's repeat-one endpoint needs Premium |
+| Playing a song from a playlist | Web API `PUT /v1/me/player/play` on this Mac's Spotify Connect device, falling back to AppleScript | AppleScript's `play track` makes Spotify bring its window forward (and switch Spaces) |
 | Playlists | Spotify Web API (`/v1/me/playlists`, `/v1/playlists/{id}/items`) with PKCE login on a `127.0.0.1` loopback redirect | AppleScript can't list playlists. Spotify no longer allows `localhost` redirect URIs, only `127.0.0.1` |
 | Launch at login | `SMAppService.mainApp` | |
 

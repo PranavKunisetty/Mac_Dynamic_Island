@@ -20,10 +20,17 @@ struct LibraryView: View {
                     text: api.lastError ?? "Connect your Spotify account to browse your playlists.",
                     buttonTitle: api.isConnecting ? "Waiting for browser…" : "Connect Spotify"
                 ) { Task { await api.connect() } }
-            } else if let playlist = selected {
-                PlaylistTracksView(playlist: playlist) { selected = nil }
             } else {
-                PlaylistListView { selected = $0 }
+                VStack(spacing: 0) {
+                    if !api.canControlPlayback {
+                        ReconnectBanner()
+                    }
+                    if let playlist = selected {
+                        PlaylistTracksView(playlist: playlist) { selected = nil }
+                    } else {
+                        PlaylistListView { selected = $0 }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -147,7 +154,7 @@ struct PlaylistTracksView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Button { spotify.play(uri: playlist.uri, context: nil) } label: {
+                Button { spotify.playFromLibrary(track: nil, context: playlist.uri, using: api) } label: {
                     Label("Play", systemImage: "play.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.black)
@@ -198,7 +205,7 @@ struct PlaylistTracksView: View {
 
     private func row(_ track: PlaylistTrack, accent: Color) -> some View {
         let isCurrent = spotify.track?.id == track.uri
-        return Button { spotify.play(uri: track.uri, context: playlist.uri) } label: {
+        return Button { spotify.playFromLibrary(track: track.uri, context: playlist.uri, using: api) } label: {
             HStack(spacing: 10) {
                 RemoteThumb(url: track.imageURL, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
@@ -226,5 +233,31 @@ struct PlaylistTracksView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
+    }
+}
+
+/// Logins made before songs were started through the Web API lack the playback permission.
+struct ReconnectBanner: View {
+    @EnvironmentObject private var api: SpotifyAPI
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Reconnect so songs play without switching to Spotify.")
+                .font(.system(size: 10))
+                .foregroundStyle(Color.white.opacity(0.75))
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Button { Task { await api.connect() } } label: {
+                Text(api.isConnecting ? "Waiting…" : "Reconnect")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(0.18)))
+            }
+            .buttonStyle(PressScaleStyle())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.05))
     }
 }
