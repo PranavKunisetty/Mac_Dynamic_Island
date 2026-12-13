@@ -149,7 +149,7 @@ final class SpotifyController: ObservableObject {
     func refresh() {
         guard isRunning else { return }
         Task {
-            guard let snapshot = await runner.run(Self.statusScript, cache: true, parse: Self.parseStatus) else { return }
+            guard let snapshot = await runner.run(Self.statusScript, cache: true, parse: { SpotifyController.parseStatus($0) }) else { return }
             apply(snapshot)
         }
     }
