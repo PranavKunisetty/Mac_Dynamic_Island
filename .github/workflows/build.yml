@@ -1,0 +1,19 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
+      - name: Zip
+        run: cd build && ditto -c -k --keepParent "Spotify Island.app" SpotifyIsland.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotifyIsland
+          path: build/SpotifyIsland.zip
